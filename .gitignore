@@ -1,0 +1,27 @@
+# dependencies
+/node_modules
+
+# next.js
+/.next
+/out
+
+# production
+/build
+
+# env
+.env
+.env.local
+.env*.local
+
+# database (sqlite local)
+/prisma/*.db
+/prisma/*.db-journal
+
+# media généré par le pipeline
+/storage
+
+# divers
+.DS_Store
+*.log
+/.tsbuildinfo
+next-env.d.ts

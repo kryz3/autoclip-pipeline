@@ -1,0 +1,245 @@
+// Schéma Clip — SQLite en local (portable Postgres plus tard).
+// SQLite ne supporte pas les enums Prisma : les champs "type/status/platform"
+// sont des String dont les valeurs autorisées sont documentées dans lib/enums.ts.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ─────────────────────────────────────────────────────────────────────────
+//  Un profil = 1 compte Instagram + 1 compte TikTok + 1 thématique (niche).
+// ─────────────────────────────────────────────────────────────────────────
+model Profile {
+  id          String  @id @default(cuid())
+  name        String
+  niche       String // clav-maxxing | gaming-fps | yt-popular | podcast-dev (lib/enums.ts)
+  language    String  @default("fr") // langue des textes générés : fr | en
+  description String?
+  active      Boolean @default(true)
+
+  // Cadence de publication souhaitée (brouillons générés par jour).
+  postsPerDay Int @default(3)
+
+  // Identité visuelle de la "bulle caption" (overlay), JSON sérialisé.
+  captionStyleJson String?
+
+  // --- Credentials Instagram (Graph API) ---
+  igUserId      String? // ID du compte IG Business/Creator
+  igAccessToken String? // long-lived token
+
+  // --- Credentials TikTok (Content Posting API) ---
+  ttOpenId       String?
+  ttAccessToken  String?
+  ttRefreshToken String?
+  ttExpiresAt    DateTime?
+
+  // --- Credentials YouTube (Data API, upload privé) ---
+  ytChannelId    String?
+  ytAccessToken  String?
+  ytRefreshToken String?
+
+  // --- Notifications ---
+  telegramChatId String? // chat où envoyer les brouillons prêts
+
+  // --- Destinations actives (vers quoi on prépare des brouillons) ---
+  publishTiktok    Boolean @default(true)
+  publishInstagram Boolean @default(true)
+  publishYoutube   Boolean @default(false) // Shorts
+  makeCompilation  Boolean @default(false) // compilation quotidienne -> YouTube
+  lastCompileAt    DateTime?
+
+  // Si false, les clips s'arrêtent au statut "ready" et attendent ton
+  // approbation dans le dashboard avant de générer les brouillons.
+  autoPublish Boolean @default(true)
+
+  sources      Source[]
+  clips        Clip[]
+  publications Publication[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// ─────────────────────────────────────────────────────────────────────────
+//  Une source de contenu rattachée à un profil (chaîne, streamer, playlist).
+// ─────────────────────────────────────────────────────────────────────────
+model Source {
+  id        String  @id @default(cuid())
+  profileId String
+  profile   Profile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  type   String // youtube | twitch | kick (lib/enums.ts)
+  handle String // identifiant : chaîne YT, login streamer, playlist...
+  label  String?
+  active Boolean @default(true)
+
+  // Réglages spécifiques (JSON) : filtres de durée, mots-clés, min vues...
+  configJson String?
+
+  lastScannedAt DateTime?
+
+  clips Clip[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([profileId, type, handle])
+  @@index([active, lastScannedAt])
+}
+
+// ─────────────────────────────────────────────────────────────────────────
+//  Un clip candidat, du repérage jusqu'au rendu prêt à publier.
+// ─────────────────────────────────────────────────────────────────────────
+model Clip {
+  id        String  @id @default(cuid())
+  profileId String
+  profile   Profile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  sourceId  String?
+  source    Source? @relation(fields: [sourceId], references: [id], onDelete: SetNull)
+
+  // Origine
+  externalUrl   String // URL d'origine (vidéo YT, clip Twitch...)
+  externalId    String? // id natif côté plateforme source
+  sourceVideoId String? // id de la vidéo/diffusion sous-jacente (chevauchement)
+  sourceTitle   String? // titre d'origine
+  kind          String  @default("clip") // clip | compilation
+
+  // Déduplication de contenu (empreinte perceptuelle multi-frames, hex).
+  fingerprint String?
+
+  // Pour une compilation : la liste des clips qui la composent (JSON de titres).
+  componentsJson String?
+
+  // Généré par l'IA
+  title   String? // titre/accroche généré
+  caption String? // texte de la bulle / description du post
+  hashtags String? // hashtags suggérés (séparés par espaces)
+
+  // Découpe (segment retenu dans la vidéo d'origine)
+  startSec    Float?
+  endSec      Float?
+  durationSec Float?
+
+  // Fichiers (chemins relatifs à STORAGE_DIR)
+  sourcePath    String? // média source téléchargé
+  renderPath    String? // rendu final 9:16
+  thumbnailPath String?
+
+  // discovered | downloading | segmenting | rendering | titling | ready | publishing | done | failed
+  status String  @default("discovered")
+  error  String?
+  score  Float? // score "viralité" estimé (heuristique/LLM)
+
+  publications Publication[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([profileId, status])
+  @@index([status])
+  @@index([profileId, sourceVideoId])
+}
+
+// ─────────────────────────────────────────────────────────────────────────
+//  Une publication d'un clip sur une plateforme (brouillon par défaut).
+// ─────────────────────────────────────────────────────────────────────────
+model Publication {
+  id        String  @id @default(cuid())
+  clipId    String
+  clip      Clip    @relation(fields: [clipId], references: [id], onDelete: Cascade)
+  profileId String
+  profile   Profile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  platform String // tiktok | instagram
+  mode     String @default("draft") // draft | inbox | published
+
+  externalId String? // id du post/container côté plateforme
+  postUrl    String?
+
+  // pending | uploading | uploaded | published | failed
+  status String  @default("pending")
+  error  String?
+
+  uploadedAt  DateTime?
+  publishedAt DateTime? // renseigné quand TU publies manuellement (ou via webhook)
+
+  stats    Stat[]
+  comments Comment[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([profileId, platform])
+  @@index([status])
+}
+
+// ─────────────────────────────────────────────────────────────────────────
+//  Snapshot de statistiques d'une publication (historisé dans le temps).
+// ─────────────────────────────────────────────────────────────────────────
+model Stat {
+  id            String      @id @default(cuid())
+  publicationId String
+  publication   Publication @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+
+  views    Int @default(0)
+  likes    Int @default(0)
+  comments Int @default(0)
+  shares   Int @default(0)
+  saves    Int @default(0)
+  reach    Int @default(0)
+
+  fetchedAt DateTime @default(now())
+
+  @@index([publicationId, fetchedAt])
+}
+
+// ─────────────────────────────────────────────────────────────────────────
+//  Commentaire récupéré sur une publication.
+// ─────────────────────────────────────────────────────────────────────────
+model Comment {
+  id            String      @id @default(cuid())
+  publicationId String
+  publication   Publication @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+
+  externalId  String?
+  author      String?
+  text        String
+  likeCount   Int     @default(0)
+  publishedAt DateTime?
+
+  fetchedAt DateTime @default(now())
+
+  @@unique([publicationId, externalId])
+  @@index([publicationId])
+}
+
+// ─────────────────────────────────────────────────────────────────────────
+//  File de jobs (zéro infra : pollée par le worker, stockée en SQLite).
+// ─────────────────────────────────────────────────────────────────────────
+model Job {
+  id          String @id @default(cuid())
+  type        String // discover | ingest | segment | render | title | publish | collect-stats
+  payloadJson String @default("{}")
+
+  // queued | running | done | failed
+  status      String   @default("queued")
+  attempts    Int      @default(0)
+  maxAttempts Int      @default(3)
+  runAt       DateTime @default(now())
+  lockedAt    DateTime?
+  error       String?
+
+  // Déduplication optionnelle (ex: un seul discover par source en file).
+  dedupeKey String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([dedupeKey])
+  @@index([status, runAt])
+}

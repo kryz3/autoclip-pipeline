@@ -1,0 +1,83 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: dark;
+}
+
+body {
+  @apply bg-ink text-slate-200 antialiased;
+  background-image: radial-gradient(900px 500px at 100% -10%, rgba(99, 102, 241, 0.08), transparent 60%);
+}
+
+@layer components {
+  /* ── Surfaces ───────────────────────────────────────────────── */
+  .card {
+    @apply rounded-xl border border-line bg-panel/80 p-5 backdrop-blur-sm;
+  }
+  .card-hover {
+    @apply transition hover:border-slate-600 hover:bg-panel;
+  }
+
+  /* ── Boutons ────────────────────────────────────────────────── */
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition disabled:opacity-50;
+  }
+  .btn-primary {
+    @apply btn bg-indigo-600 text-white hover:bg-indigo-500;
+  }
+  .btn-ghost {
+    @apply btn border border-line bg-panel text-slate-200 hover:bg-line;
+  }
+  .btn-success {
+    @apply btn bg-emerald-600 text-white hover:bg-emerald-500;
+  }
+  .btn-danger {
+    @apply btn border border-rose-500/40 text-rose-300 hover:bg-rose-500/10;
+  }
+  .btn-sm {
+    @apply px-2.5 py-1.5 text-xs;
+  }
+
+  /* ── Champs ─────────────────────────────────────────────────── */
+  .input {
+    @apply w-full rounded-lg border border-line bg-ink px-3 py-2 text-sm text-white outline-none transition focus:border-indigo-500;
+  }
+  .label {
+    @apply mb-1 block text-xs font-medium uppercase tracking-wide text-slate-500;
+  }
+
+  /* ── Divers ─────────────────────────────────────────────────── */
+  .stat-num {
+    @apply text-2xl font-semibold tabular-nums text-white;
+  }
+  .badge {
+    @apply inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium;
+  }
+  .section-title {
+    @apply text-sm font-semibold uppercase tracking-wide text-slate-400;
+  }
+  .nav-link {
+    @apply flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-slate-400 transition hover:bg-panel hover:text-white;
+  }
+  .nav-link-active {
+    @apply bg-panel text-white;
+  }
+}
+
+/* Scrollbar discrète */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-thumb {
+  @apply rounded-full bg-line;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+video {
+  background: #000;
+}
