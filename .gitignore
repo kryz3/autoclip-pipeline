@@ -23,5 +23,5 @@
 # divers
 .DS_Store
 *.log
-/.tsbuildinfo
+*.tsbuildinfo
 next-env.d.ts
