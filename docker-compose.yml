@@ -1,0 +1,30 @@
+# Déploiement VPS : dashboard (web) + worker (moteur), même image, volumes
+# partagés pour la base SQLite et les médias. `docker compose up -d --build`.
+services:
+  web:
+    build: .
+    image: clip:latest
+    restart: unless-stopped
+    # Crée/migre la base puis lance le dashboard.
+    command: sh -c "npx prisma db push --skip-generate && npm run start"
+    env_file: .env
+    environment:
+      - DATABASE_URL=file:./prisma/dev.db
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./prisma:/app/prisma
+      - ./storage:/app/storage
+
+  worker:
+    image: clip:latest
+    restart: unless-stopped
+    command: npm run worker:prod
+    env_file: .env
+    environment:
+      - DATABASE_URL=file:./prisma/dev.db
+    depends_on:
+      - web
+    volumes:
+      - ./prisma:/app/prisma
+      - ./storage:/app/storage
