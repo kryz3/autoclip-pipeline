@@ -1,95 +1,104 @@
-# 🎬 Clip — Usine à clips short-form automatisée
+# Clip — automated short-form clip factory
 
-Centralise la création de clips à partir de **YouTube / Twitch / Kick**, choisit
-les **moments forts** (transcription Whisper + IA, coupes calées sur les
-phrases), les met au format **9:16 (Short/Reel)** ou **16:9 (compilation
-YouTube >10 min)** avec une **bulle caption**, génère des **titres/captions IA**
-fidèles au contenu, et prépare des **brouillons** sur **YouTube / TikTok /
-Instagram** — _toi tu valides (dashboard ou Telegram) et tu publies._
+Clip turns long videos from **YouTube, Twitch and Kick** into ready-to-post clips. It finds the best
+moments (Whisper transcription + an LLM, cuts aligned on sentence boundaries), renders them as **9:16
+Shorts/Reels** or **16:9 compilations over 10 minutes**, writes titles and captions that stick to what is
+actually said, and prepares **drafts** on **YouTube, TikTok and Instagram**. A human approves every clip
+(from the dashboard or Telegram) and publishes: nothing goes public automatically.
 
-> 📖 La logique produit complète est dans **[MANTRA.md](./MANTRA.md)**.
+*Version française : [README.fr.md](README.fr.md). Product rules and design choices (French):
+[MANTRA.md](MANTRA.md).*
 
----
+## Pipeline
 
-## Ce que ça fait
+```mermaid
+flowchart LR
+  S[Sources<br/>YouTube · Twitch · Kick] --> D[discover]
+  D --> I[ingest<br/>yt-dlp]
+  I --> G[segment<br/>Whisper + LLM,<br/>sentence-aligned cuts]
+  G --> T[title<br/>LLM, grounded<br/>in the transcript]
+  T --> R[render<br/>ffmpeg 9:16 / 16:9]
+  R --> A{approve<br/>dashboard or Telegram}
+  A --> P[publish<br/>YouTube · TikTok · Instagram<br/>as drafts]
+  P --> X[stats]
+```
+
+Each step is a job in the database; the worker picks jobs up, so a click in the dashboard simply
+enqueues work.
+
+## What it does
+
+- **Grounded in the content**: Whisper transcription (through Groq) means titles are written from what is
+  said, not guessed from the video title.
+- **Several clips per video**, cut on sentence boundaries.
+- **Two formats**: Short 9:16 (blurred background + caption bubble) and 16:9 compilation over 10 minutes.
+- **Deduplication** of content: perceptual fingerprint plus time overlap.
+- **Dashboard**: gallery and player, a "to approve" queue, actions, OAuth connections per profile.
+- **Telegram approval**: Approve / Reject buttons, a ping when a clip is ready and when it is uploaded.
+- **YouTube quota** handled (about 6 uploads a day).
+- **Graceful degradation**: every integration is optional; without a key, the step falls back to a
+  heuristic, a simulated upload or a logged notification.
+
+## Stack
+
+Next.js 14 (App Router, server actions) and Tailwind for the dashboard · TypeScript worker run with `tsx`
+· Prisma on SQLite · ffmpeg, yt-dlp and ImageMagick for media · Groq (LLM + Whisper) or Gemini · YouTube,
+TikTok and Meta APIs through OAuth · Telegram bot · Docker Compose for a VPS.
 
 ```
-Sources ─► discover ─► ingest ─► [segment IA] ─► title IA ─► render ─► publish ─► stats
-(YT/Twitch/Kick)      (yt-dlp)  (Whisper +      (Groq,      (ffmpeg   (YouTube/
-                                 coupe phrases)  fidèle)      9:16/16:9) TikTok/IG, brouillon)
+app/          dashboard (Next.js): clips, profiles, settings, OAuth callbacks, media routes
+components/   UI components
+lib/
+  sources/    YouTube, Twitch, Kick discovery
+  llm/        provider, transcription, segmentation, titles
+  video/      download, fingerprint, render, captions, compilations
+  publishers/ YouTube, TikTok, Instagram
+  notify/     Telegram
+  queue.ts, scheduler.ts, quota.ts, dedup.ts
+worker/       job loop, one handler per pipeline step, Telegram listener
+prisma/       schema and seeds
+scripts/      one-command start, YouTube connection, demos
 ```
 
-- **Transcription Whisper (Groq)** → l'IA connaît le vrai contenu (pas de titre inventé).
-- **Multi-extraits** : une vidéo longue → plusieurs clips, coupés **aux frontières de phrases**.
-- **2 formats** : Short 9:16 (fond flouté + bulle) · Compilation 16:9 >10 min (monétisation).
-- **Déduplication** de contenu (empreinte perceptuelle + chevauchement).
-- **Dashboard** : galerie + lecteur, section « à valider », actions, connexions OAuth.
-- **Approbation Telegram** : boutons Approuver/Rejeter, ping quand un clip est prêt et quand il est uploadé.
-- **Quota YouTube** géré (~6 uploads/jour).
+## Run locally (Mac)
 
-## Démarrage local (Mac)
-
-Pré-requis : Node 20, **ffmpeg**, **yt-dlp**, **ImageMagick** (`brew install ffmpeg yt-dlp imagemagick`).
+Requirements: Node 20, **ffmpeg**, **yt-dlp**, **ImageMagick** (`brew install ffmpeg yt-dlp imagemagick`).
 
 ```bash
 npm install
-cp .env.example .env       # remplir les clés au fur et à mesure
-npm run db:push            # crée la base SQLite
-npm run db:seed            # profils
-npm run db:seed:sources    # (optionnel) sources réelles vérifiées
+cp .env.example .env       # fill in keys as you go
+npm run db:push            # creates the SQLite database
+npm run db:seed            # profiles
+npm run db:seed:sources    # (optional) real, checked sources
+npm run start:mac          # dashboard + worker + keep-awake → http://localhost:3000
 ```
 
-Tout lancer **en une commande** (dashboard + worker + anti-veille) :
-```bash
-npm run start:mac          # → http://localhost:3000
-```
-ou séparément : `npm run dev` (dashboard) + `npm run worker` (moteur).
+Or separately: `npm run dev` (dashboard) and `npm run worker` (engine).
 
-### Le modèle
-- **Dashboard** (navigateur) = pilotage : tu lances des scans, tu vois les clips, tu approuves.
-- **Worker** (fond) = moteur : download, montage, cron, écoute Telegram.
-- Les deux sont **reliés par la base** (un clic = un job que le worker exécute).
-
-## Déploiement VPS (Docker)
+## Deploy (Docker)
 
 ```bash
-# sur le VPS, dans le repo
-cp .env.example .env        # remplir + APP_URL="https://ton-domaine"
+cp .env.example .env        # fill in, with APP_URL="https://your-domain"
 docker compose up -d --build
 ```
-Lance **web** (dashboard) + **worker** (moteur), base et médias persistés en volumes.
 
-À faire côté VPS :
-- `APP_URL="https://ton-domaine"` (OAuth + URL publique des médias)
-- Ajouter `https://ton-domaine/api/oauth/{google,tiktok,meta}/callback` aux **redirect URIs** des apps dev
-- L'URL publique **débloque l'auto-upload Instagram** (l'API exige une URL vidéo publique)
+This starts the dashboard and the worker, with the database and media in volumes. A public URL is needed
+for the OAuth redirect URIs and for Instagram uploads (the API requires a public video URL).
 
-## Intégrations (toutes gratuites)
+## Integrations (all on free tiers)
 
-| Brique | Clé(s) | Sans clé |
+| Component | Key(s) | Without a key |
 |---|---|---|
-| **LLM + Whisper** | `GROQ_API_KEY` (free tier) | fallback heuristique |
-| **Twitch** | `TWITCH_CLIENT_ID/SECRET` | scan ignoré |
-| **Telegram** | `TELEGRAM_BOT_TOKEN` + chatId/profil | notif loggée |
-| **YouTube** | `GOOGLE_CLIENT_ID/SECRET` + OAuth /profil | upload simulé |
-| **TikTok** | `TIKTOK_CLIENT_KEY/SECRET` + OAuth /profil | brouillon simulé |
-| **Instagram** | `META_APP_ID/SECRET` + OAuth /profil (+ VPS) | délégué à Telegram |
+| LLM + Whisper | `GROQ_API_KEY` | heuristic fallback |
+| Twitch | `TWITCH_CLIENT_ID/SECRET` | scan skipped |
+| Telegram | `TELEGRAM_BOT_TOKEN` + chat id per profile | notification logged |
+| YouTube | `GOOGLE_CLIENT_ID/SECRET` + OAuth per profile | simulated upload |
+| TikTok | `TIKTOK_CLIENT_KEY/SECRET` + OAuth per profile | simulated draft |
+| Instagram | `META_APP_ID/SECRET` + OAuth per profile (+ VPS) | handed over to Telegram |
 
-Connexion des comptes : bouton **« Connecter »** dans chaque profil (OAuth), ou
-`npm run connect:youtube <profileId>` pour YouTube en local.
+## Limits
 
-## Scripts
-
-| Commande | Rôle |
-|---|---|
-| `npm run start:mac` | Dashboard + worker + anti-veille (1 commande) |
-| `npm run dev` / `npm run worker` | Dashboard / moteur séparés |
-| `npm run connect:youtube <id>` | Connecter une chaîne YouTube à un profil |
-| `npm run db:seed` / `db:seed:sources` | Profils / sources réelles vérifiées |
-| `npm run db:studio` | Explorer la base |
-
-## Notes / limites
-- **Quota YouTube** ~6 uploads/jour. **Token YouTube** (mode test) expire ~7 j → reconnexion.
-- **Instagram** auto-upload nécessite un **VPS** (URL publique).
-- **Droits d'auteur** : re-uploader du contenu tiers est une zone grise CGU.
-- Détails d'archi, dédup, niches, règles : **[MANTRA.md](./MANTRA.md)**.
+- YouTube quota: about 6 uploads a day; the YouTube token in test mode expires after about 7 days.
+- Instagram auto-upload needs a public URL (VPS).
+- Copyright: re-uploading third-party content is a grey area under the platforms' terms. Only use sources you
+  have the rights to.
