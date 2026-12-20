@@ -1,6 +1,6 @@
-# Clip — automated short-form clip factory
+# autoclip-pipeline — automated short-form clip factory
 
-Clip turns long videos from **YouTube, Twitch and Kick** into ready-to-post clips. It finds the best
+autoclip-pipeline ("Clip") turns long videos from **YouTube, Twitch and Kick** into ready-to-post clips. It finds the best
 moments (Whisper transcription + an LLM, cuts aligned on sentence boundaries), renders them as **9:16
 Shorts/Reels** or **16:9 compilations over 10 minutes**, writes titles and captions that stick to what is
 actually said, and prepares **drafts** on **YouTube, TikTok and Instagram**. A human approves every clip
